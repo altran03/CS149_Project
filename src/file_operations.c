@@ -188,8 +188,21 @@ int traverse_path(const char *pathname, uint16_t *out_inode)
     while (component != NULL) {
         // Find the component in current directory
         uint16_t found_inode = find_directory_entry(current_inode, component);
+        // Check if not found - but note that inode 0 (root) is valid!
+        // If we're looking for .. and get 0, it's valid (root is its own parent, or parent is root)
+        // If we're looking for . and get 0, it's valid (we're at root)
+        // If we're looking for something else and get 0, it's not found
+        // But if current_inode is 0 (root) and we're looking for .., 0 is valid
+        // If current_inode is not 0 and we're looking for .. and get 0, it's also valid (parent is root)
         if (found_inode == 0) {
-            return ERROR_FILE_NOT_FOUND;
+            // Check if we're looking for . or .. - these can legitimately return 0 (root)
+            bool is_dot = (strcmp(component, ".") == 0);
+            bool is_dotdot = (strcmp(component, "..") == 0);
+            if (!is_dot && !is_dotdot) {
+                // Not looking for . or .., so 0 means not found
+                return ERROR_FILE_NOT_FOUND;
+            }
+            // If we're looking for . or .. and got 0, it's valid (we're at root or parent is root)
         }
         
         // Check if it's a directory (for intermediate components)

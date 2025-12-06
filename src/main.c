@@ -1,3 +1,7 @@
+//To compile and run
+//   gcc src/main.c src/directory_operations.c src/file_operations.c src/utils.c -I src/headers -o filesystem
+//   ./filesystem
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +14,111 @@
 // External references to globals defined in file_operations.c
 extern SessionConfig *session_config;
 extern uint8_t HARD_DISK[BLOCK_NUM][BLOCK_SIZE_BYTES];
+
+// Helper function: Build path from inode by following parent links
+// This is used to reconstruct the correct path after cd with ..
+int build_path_from_inode(uint16_t target_inode, char *out_path)
+{
+    // Start from target and work backwards to root
+    char components[100][MAX_FILENAME + 1];
+    int component_count = 0;
+    uint16_t current_inode = target_inode;
+    
+    // Special case: root inode
+    if (current_inode == 0) {
+        strcpy(out_path, "/");
+        return SUCCESS;
+    }
+    
+    // Follow parent links until we reach root
+    while (current_inode != 0) {
+        // Get current directory's data block
+        uint16_t inode_block = INODE_START + (current_inode / 32);
+        uint16_t inode_offset = (current_inode % 32) * sizeof(Inode);
+        Inode *inode = (Inode *)(HARD_DISK[inode_block] + inode_offset);
+        
+        if ((inode->flags & 2) == 0) {
+            return ERROR_INVALID_INPUT; // Not a directory
+        }
+        
+        uint16_t dir_data_block = inode->directBlocks[0];
+        if (dir_data_block == 0) {
+            return ERROR_INVALID_INPUT;
+        }
+        
+        uint8_t *dir_data = HARD_DISK[dir_data_block];
+        uint16_t dir_size = inode->file_size;
+        uint16_t offset = 0;
+        
+        // Find the .. entry to get parent
+        uint16_t parent_inode = 0;
+        while (offset < dir_size) {
+            DirectoryEntry *entry = get_directory_entry_at_offset(dir_data, offset);
+            if (entry->name_length == 2 && entry->name[0] == '.' && entry->name[1] == '.') {
+                parent_inode = entry->inode_number;
+                break;
+            }
+            offset = get_next_directory_entry_offset(dir_data, offset, dir_size);
+        }
+        
+        if (parent_inode == 0) {
+            break; // No parent found
+        }
+        
+        // Find the name of current_inode in parent directory
+        uint16_t parent_inode_block = INODE_START + (parent_inode / 32);
+        uint16_t parent_inode_offset = (parent_inode % 32) * sizeof(Inode);
+        Inode *parent_inode_ptr = (Inode *)(HARD_DISK[parent_inode_block] + parent_inode_offset);
+        
+        if ((parent_inode_ptr->flags & 2) == 0) {
+            break;
+        }
+        
+        uint16_t parent_data_block = parent_inode_ptr->directBlocks[0];
+        if (parent_data_block == 0) {
+            break;
+        }
+        
+        uint8_t *parent_data = HARD_DISK[parent_data_block];
+        uint16_t parent_size = parent_inode_ptr->file_size;
+        offset = 0;
+        
+        // Find entry in parent that points to current_inode
+        bool found = false;
+        while (offset < parent_size) {
+            DirectoryEntry *entry = get_directory_entry_at_offset(parent_data, offset);
+            if (entry->inode_number == current_inode) {
+                // Skip . and ..
+                if (!(entry->name_length == 1 && entry->name[0] == '.') &&
+                    !(entry->name_length == 2 && entry->name[0] == '.' && entry->name[1] == '.')) {
+                    strncpy(components[component_count], entry->name, entry->name_length);
+                    components[component_count][entry->name_length] = '\0';
+                    component_count++;
+                    found = true;
+                    break;
+                }
+            }
+            offset = get_next_directory_entry_offset(parent_data, offset, parent_size);
+        }
+        
+        if (!found) {
+            break;
+        }
+        
+        current_inode = parent_inode;
+    }
+    
+    // Build path from components (in reverse order)
+    strcpy(out_path, "/");
+    for (int i = component_count - 1; i >= 0; i--) {
+        if (strcmp(out_path, "/") != 0) {
+            strcat(out_path, "/");
+        }
+        strcat(out_path, components[i]);
+    }
+    
+    return SUCCESS;
+}
 
 // Helper function: List directory contents
 void list_directory(uint16_t dir_inode)
@@ -190,14 +299,34 @@ int interactive_shell()
                     session_config->current_dir_inode = target_inode;
                     // Update current working directory path
                     if (arg1[0] == '/') {
+                        // Absolute path - use as is (traverse_path already resolved it)
                         strncpy(session_config->current_working_dir, arg1, MAX_PATH_LENGTH - 1);
+                        session_config->current_working_dir[MAX_PATH_LENGTH - 1] = '\0';
                     } else {
-                        // Relative path
-                        if (strcmp(session_config->current_working_dir, "/") == 0) {
-                            snprintf(session_config->current_working_dir, MAX_PATH_LENGTH, "/%s", arg1);
+                        // Relative path - handle special cases and simple paths
+                        if (strcmp(arg1, "..") == 0) {
+                            // Go up one level - traverse_path already resolved .. to parent inode
+                            // target_inode is the parent directory's inode
+                            // Simply remove the last component from the current path
+                            char *last_slash = strrchr(session_config->current_working_dir, '/');
+                            if (last_slash != NULL && last_slash != session_config->current_working_dir) {
+                                *last_slash = '\0';
+                            } else {
+                                // Already at root or only one component
+                                strcpy(session_config->current_working_dir, "/");
+                            }
+                        } else if (strcmp(arg1, ".") == 0) {
+                            // Stay in current directory - no change needed
                         } else {
-                            snprintf(session_config->current_working_dir, MAX_PATH_LENGTH, "%s/%s", 
-                                    session_config->current_working_dir, arg1);
+                            // Simple relative path - just append to current path
+                            if (strcmp(session_config->current_working_dir, "/") == 0) {
+                                snprintf(session_config->current_working_dir, MAX_PATH_LENGTH, "/%s", arg1);
+                            } else {
+                                snprintf(session_config->current_working_dir, MAX_PATH_LENGTH, "%s/%s", 
+                                        session_config->current_working_dir, arg1);
+                            }
+                            // Ensure null termination
+                            session_config->current_working_dir[MAX_PATH_LENGTH - 1] = '\0';
                         }
                     }
                 } else {
@@ -249,7 +378,31 @@ int interactive_shell()
                 printf("Usage: read <file_descriptor> [bytes]\n");
                 continue;
             }
+            
+            // Validate that arg1 is a number (file descriptor)
+            // Check if all characters are digits (or negative sign)
+            bool is_valid_fd = true;
+            for (int i = 0; arg1[i] != '\0'; i++) {
+                if (i == 0 && arg1[i] == '-') {
+                    continue; // Allow negative sign at start
+                }
+                if (arg1[i] < '0' || arg1[i] > '9') {
+                    is_valid_fd = false;
+                    break;
+                }
+            }
+            
+            if (!is_valid_fd) {
+                printf("Error: '%s' is not a valid file descriptor. Use a number.\n", arg1);
+                continue;
+            }
+            
             fd = atoi(arg1);
+            if (fd < 0) {
+                printf("Error: File descriptor must be non-negative\n");
+                continue;
+            }
+            
             size_t bytes_to_read = 1024; // Default
             if (parsed >= 3) {
                 bytes_to_read = (size_t)atoi(arg2);

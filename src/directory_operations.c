@@ -204,15 +204,28 @@ uint16_t find_directory_entry(uint16_t dir_inode, const char *name)
     uint16_t dir_size = dir_inode_ptr->file_size;
     uint16_t offset = 0;
     
+    // Check if we're looking for . or .. explicitly
+    bool looking_for_dot = (strcmp(name, ".") == 0);
+    bool looking_for_dotdot = (strcmp(name, "..") == 0);
+    
     // Iterate through directory entries
     while (offset < dir_size) {
         DirectoryEntry *entry = get_directory_entry_at_offset(dir_data, offset);
         
-        // Skip . and .. entries
-        if (entry->name_length > 0 && 
-            !(entry->name_length == 1 && entry->name[0] == '.') &&
-            !(entry->name_length == 2 && entry->name[0] == '.' && entry->name[1] == '.')) {
-            
+        // Check if this is a . or .. entry
+        bool is_dot = (entry->name_length == 1 && entry->name[0] == '.');
+        bool is_dotdot = (entry->name_length == 2 && entry->name[0] == '.' && entry->name[1] == '.');
+        
+        // If we're explicitly looking for . or .., handle them
+        if (looking_for_dot && is_dot) {
+            return entry->inode_number;
+        }
+        if (looking_for_dotdot && is_dotdot) {
+            return entry->inode_number;
+        }
+        
+        // Skip . and .. entries when NOT explicitly looking for them
+        if (entry->name_length > 0 && !is_dot && !is_dotdot) {
             // Compare names
             if (entry->name_length == strlen(name) && 
                 strncmp(entry->name, name, entry->name_length) == 0) {
