@@ -225,7 +225,7 @@ int interactive_shell()
             printf("  ls [dir]              - List directory contents (default: current directory)\n");
             printf("  cd <dir>              - Change directory\n");
             printf("  pwd                   - Print current working directory\n");
-            printf("  open <file> [mode]     - Open a file (mode: r=read, w=write, rw=readwrite)\n");
+            printf("  open <file> [mode]     - Open a file (mode: r=read, w=write, rw=readwrite, default: r)\n");
             printf("  close <fd>            - Close a file descriptor\n");
             printf("  read <fd> [bytes]      - Read from file (default: 1024 bytes)\n");
             printf("  write <fd> <text>      - Write text to file\n");
@@ -329,6 +329,8 @@ int interactive_shell()
                             session_config->current_working_dir[MAX_PATH_LENGTH - 1] = '\0';
                         }
                     }
+                    // Print success message
+                    printf("Now in %s\n", session_config->current_working_dir);
                 } else {
                     printf("Error: '%s' is not a directory\n", arg1);
                 }
