@@ -12,24 +12,19 @@
 #include <stdint.h>
 #include <assert.h>
 #include <stdbool.h>
-
 // Global session configuration
 SessionConfig *session_config;
-
 // HARD DISK - actual storage array
 // 16 bits is enough for number of blocks 2^16=65536>16384, each block is 2KiB
 uint8_t HARD_DISK[BLOCK_NUM][BLOCK_SIZE_BYTES];
-
 // should not be called by itself, already called in create_file()
-void init_file_inode(uint16_t inode_number)
-{
+void init_file_inode(uint16_t inode_number) {
     Inode *in = malloc(sizeof(Inode));
     in->ownerID = session_config->uid;            // set creator/owner to current session user
     in->permissions = 420;                        // 0000000rw-r--r--, owner, group, other/world i.e. 4+32+128+256=420
     in->file_size = 0;                            // in bytes, empty file initially
     in->directBlocks[0] = find_free_data_block(); // initialize first block
-    for (int i = 1; i < 6; i++)
-    {
+    for (int i = 1; i < 6; i++) {
         in->directBlocks[i] = 0; // initialize remaining direct blocks to 0
     }
     in->indirect = 0;
@@ -39,7 +34,6 @@ void init_file_inode(uint16_t inode_number)
     in->mtime = time(NULL); // last modified
     in->dtime = 0;          // file deletion time, not set
     in->flags = 1;          // 1 regular file (not directory)
-
     // Calculate which block contains this inode and offset within that block
     // Each inode is 64 bytes, each block is 2048 bytes, so 32 inodes per block
     uint16_t inode_block = INODE_START + (inode_number / 32);
@@ -49,30 +43,23 @@ void init_file_inode(uint16_t inode_number)
     free(in);
 }
 
-uint16_t create_file(const char *filename)
-{
+uint16_t create_file(const char *filename) {
     // Validate input
-    if (filename == NULL || strlen(filename) == 0)
-    {
+    if (filename == NULL || strlen(filename) == 0) {
         return 0;
     }
 
-    if (strlen(filename) > MAX_FILENAME)
-    {
+    if (strlen(filename) > MAX_FILENAME) {
         return 0;
     }
-
     // Find a free inode for the new file
     uint16_t new_file_inode = find_free_inode();
-    if (new_file_inode == 0)
-    {
+    if (new_file_inode == 0) {
         // Assuming find_free_inode returns 0 when no free inode is found
         return 0; // No free inodes
     }
-
     // Initialize the inode for the file
     init_file_inode(new_file_inode);
-
     // Check if file already exists in current directory
     if (find_directory_entry(session_config->current_dir_inode, filename) != 0) {
         // File already exists, clean up and return error
@@ -87,7 +74,6 @@ uint16_t create_file(const char *filename)
         }
         return 0; // File already exists
     }
-
     // Add DirectoryEntry to current directory
     int result = add_directory_entry(session_config->current_dir_inode, filename, new_file_inode);
     if (result != SUCCESS) {
@@ -106,11 +92,9 @@ uint16_t create_file(const char *filename)
 
     return new_file_inode; // Return inode number on success
 }
-
 // Helper function: Check if operation is allowed based on inode permissions
 // Returns SUCCESS if allowed, ERROR_PERMISSION_DENIED if not
-int check_permissions(uint16_t inode_number, uint16_t operation)
-{
+int check_permissions(uint16_t inode_number, uint16_t operation) {
     // Get the inode
     uint16_t inode_block = INODE_START + (inode_number / 32);
     uint16_t inode_offset = (inode_number % 32) * sizeof(Inode);
@@ -119,7 +103,6 @@ int check_permissions(uint16_t inode_number, uint16_t operation)
     uint16_t permissions = inode->permissions;
     uint16_t ownerID = inode->ownerID;
     uint16_t uid = session_config->uid;
-    
     // Determine which permission bits to check
     uint16_t check_bits = 0;
     if (operation & O_RDONLY || operation & O_RDWR) {
@@ -127,8 +110,7 @@ int check_permissions(uint16_t inode_number, uint16_t operation)
     }
     if (operation & O_WRONLY || operation & O_RDWR) {
         check_bits |= 0x0080; // Write bit (bit 7)
-    }
-    
+    }   
     // Check permissions: owner (bits 8-6), group (bits 5-3), other (bits 2-0)
     // Format: 0000000rwxrwxrwx
     if (uid == ownerID) {
@@ -148,20 +130,16 @@ int check_permissions(uint16_t inode_number, uint16_t operation)
     
     return ERROR_PERMISSION_DENIED;
 }
-
 // Helper function: Traverse path and return target inode number
 // Returns SUCCESS and sets out_inode if found, ERROR_FILE_NOT_FOUND otherwise
-int traverse_path(const char *pathname, uint16_t *out_inode)
-{
+int traverse_path(const char *pathname, uint16_t *out_inode) {
     if (pathname == NULL || out_inode == NULL) {
         return ERROR_INVALID_INPUT;
     }
-    
     // Copy pathname since strtok modifies it
     char path_copy[MAX_PATH_LENGTH];
     strncpy(path_copy, pathname, MAX_PATH_LENGTH - 1);
     path_copy[MAX_PATH_LENGTH - 1] = '\0';
-    
     // Start from root if absolute path, or current directory if relative
     uint16_t current_inode;
     if (pathname[0] == '/') {
@@ -176,7 +154,6 @@ int traverse_path(const char *pathname, uint16_t *out_inode)
     } else {
         current_inode = session_config->current_dir_inode;
     }
-    
     // Tokenize path and traverse
     char *component = strtok(path_copy, "/");
     if (component == NULL) {
@@ -204,12 +181,10 @@ int traverse_path(const char *pathname, uint16_t *out_inode)
             }
             // If we're looking for . or .. and got 0, it's valid (we're at root or parent is root)
         }
-        
         // Check if it's a directory (for intermediate components)
         uint16_t inode_block = INODE_START + (found_inode / 32);
         uint16_t inode_offset = (found_inode % 32) * sizeof(Inode);
-        Inode *inode = (Inode *)(HARD_DISK[inode_block] + inode_offset);
-        
+        Inode *inode = (Inode *)(HARD_DISK[inode_block] + inode_offset);       
         // Get next component
         component = strtok(NULL, "/");
         
@@ -228,48 +203,40 @@ int traverse_path(const char *pathname, uint16_t *out_inode)
     
     return ERROR_FILE_NOT_FOUND;
 }
-
 // Helper function: Allocate a file descriptor in the File Descriptor Table
 // Returns file descriptor index (>= 0) on success, negative error code on failure
-int allocate_file_descriptor(uint16_t inode_number, uint16_t flags)
-{
+int allocate_file_descriptor(uint16_t inode_number, uint16_t flags) {
     // FileDescriptor is 64 bytes, each block is 2048 bytes
     // So 32 file descriptors per block (2048 / 64 = 32)
     // Total blocks: KERNEL_MEMORY_END - KERNEL_MEMORY_START + 1 = 17 blocks
     // Total capacity: 17 * 32 = 544 file descriptors
-    
     uint16_t fd_per_block = BLOCK_SIZE_BYTES / sizeof(FileDescriptor); // 32
     uint16_t total_blocks = KERNEL_MEMORY_END - KERNEL_MEMORY_START + 1; // 17
-    
     // Search for a free file descriptor slot
     for (uint16_t block = 0; block < total_blocks; block++) {
         uint8_t *fd_block = HARD_DISK[KERNEL_MEMORY_START + block];
         
         for (uint16_t i = 0; i < fd_per_block; i++) {
             FileDescriptor *fd = (FileDescriptor *)(fd_block + i * sizeof(FileDescriptor));
-            
             // Check if slot is free (inode_number == 0 means free)
             if (fd->inode_number == 0) {
                 // Allocate this slot
                 fd->inode_number = inode_number;
                 fd->offset = 0;
                 fd->flags = flags;
-                fd->referenceCount = 1;
-                
+                fd->referenceCount = 1;                
                 // Calculate and return file descriptor index
                 uint16_t fd_index = block * fd_per_block + i;
                 return (int)fd_index;
             }
         }
     }
-    
+   
     return ERROR_INVALID_INPUT; // No free file descriptors
 }
-
 // Helper function: Get file descriptor from File Descriptor Table
 // Returns pointer to FileDescriptor or NULL if invalid
-FileDescriptor* get_file_descriptor(uint16_t fd)
-{
+FileDescriptor* get_file_descriptor(uint16_t fd) {
     uint16_t fd_per_block = BLOCK_SIZE_BYTES / sizeof(FileDescriptor); // 32
     uint16_t total_blocks = KERNEL_MEMORY_END - KERNEL_MEMORY_START + 1; // 17
     uint16_t max_fd = total_blocks * fd_per_block; // 544
@@ -282,8 +249,7 @@ FileDescriptor* get_file_descriptor(uint16_t fd)
     uint16_t index = fd % fd_per_block;
     
     uint8_t *fd_block = HARD_DISK[KERNEL_MEMORY_START + block];
-    FileDescriptor *fd_ptr = (FileDescriptor *)(fd_block + index * sizeof(FileDescriptor));
-    
+    FileDescriptor *fd_ptr = (FileDescriptor *)(fd_block + index * sizeof(FileDescriptor));   
     // Check if it's actually allocated
     if (fd_ptr->inode_number == 0) {
         return NULL; // Not allocated
@@ -291,14 +257,11 @@ FileDescriptor* get_file_descriptor(uint16_t fd)
     
     return fd_ptr;
 }
-
 // assuming /foo/bar is pathname and op is O_RDONLY
-int fs_open(const char *pathname, uint16_t operation)
-{
+int fs_open(const char *pathname, uint16_t operation) {
     if (pathname == NULL) {
         return ERROR_INVALID_INPUT;
-    }
-    
+    }    
     // Traverse path to find the target file/directory
     uint16_t target_inode;
     int result = traverse_path(pathname, &target_inode);
@@ -309,20 +272,18 @@ int fs_open(const char *pathname, uint16_t operation)
             char path_copy[MAX_PATH_LENGTH];
             strncpy(path_copy, pathname, MAX_PATH_LENGTH - 1);
             path_copy[MAX_PATH_LENGTH - 1] = '\0';
-            
+
             char *filename = strrchr(path_copy, '/');
             if (filename == NULL) {
                 filename = path_copy;
             } else {
                 filename++; // Skip the '/'
             }
-            
             // Create the file
             uint16_t created_inode = create_file(filename);
             if (created_inode == 0) {
                 return ERROR_INVALID_INPUT; // Failed to create file
-            }
-            
+            }       
             // Traverse again to get the newly created file's inode
             result = traverse_path(pathname, &target_inode);
             if (result != SUCCESS) {
@@ -332,7 +293,6 @@ int fs_open(const char *pathname, uint16_t operation)
             return result;
         }
     }
-    
     // Check if target is a file (not a directory)
     uint16_t inode_block = INODE_START + (target_inode / 32);
     uint16_t inode_offset = (target_inode % 32) * sizeof(Inode);
@@ -341,39 +301,32 @@ int fs_open(const char *pathname, uint16_t operation)
     if ((inode->flags & 2) != 0) {
         return ERROR_INVALID_INPUT; // Cannot open directory as file
     }
-    
     // Check permissions
     result = check_permissions(target_inode, operation);
     if (result != SUCCESS) {
         return result;
     }
-    
     // Update last accessed time
     inode->time = time(NULL);
     memcpy(HARD_DISK[inode_block] + inode_offset, inode, sizeof(Inode));
-    
     // Allocate file descriptor
     int fd = allocate_file_descriptor(target_inode, operation);
     if (fd < 0) {
         return fd; // Error allocating file descriptor
     }
-    
     return fd; // Return file descriptor index
 }
 
-int fs_close(uint16_t file_descriptor)
-{
+int fs_close(uint16_t file_descriptor) {
     // Get the file descriptor
     FileDescriptor *fd = get_file_descriptor(file_descriptor);
     if (fd == NULL) {
         return ERROR_INVALID_INPUT; // Invalid file descriptor
     }
-    
     // Decrement reference count
     if (fd->referenceCount > 0) {
         fd->referenceCount--;
-    }
-    
+    }   
     // If reference count reaches 0, free the file descriptor
     if (fd->referenceCount == 0) {
         // Clear the file descriptor (mark as free)
@@ -385,27 +338,20 @@ int fs_close(uint16_t file_descriptor)
     
     return SUCCESS;
 }
-
 // Helper function: Recursively search directory for files matching pattern
 // This is a helper for search_files_by_name
-static int search_directory_recursive(uint16_t dir_inode, const char *pattern, 
-                                      char results[][MAX_PATH_LENGTH], int *result_count, 
-                                      int max_results, char current_path[MAX_PATH_LENGTH])
-{
+static int search_directory_recursive(uint16_t dir_inode, const char *pattern, char results[][MAX_PATH_LENGTH], int *result_count, int max_results, char current_path[MAX_PATH_LENGTH]) {
     if (*result_count >= max_results) {
         return SUCCESS; // Reached max results
     }
-    
     // Get the directory's inode
     uint16_t inode_block = INODE_START + (dir_inode / 32);
     uint16_t inode_offset = (dir_inode % 32) * sizeof(Inode);
     Inode *dir_inode_ptr = (Inode *)(HARD_DISK[inode_block] + inode_offset);
-    
     // Check if it's actually a directory
     if ((dir_inode_ptr->flags & 2) == 0) {
         return ERROR_INVALID_INPUT; // Not a directory
     }
-    
     // Get the directory's first data block
     uint16_t dir_data_block = dir_inode_ptr->directBlocks[0];
     if (dir_data_block == 0) {
@@ -415,22 +361,18 @@ static int search_directory_recursive(uint16_t dir_inode, const char *pattern,
     uint8_t *dir_data = HARD_DISK[dir_data_block];
     uint16_t dir_size = dir_inode_ptr->file_size;
     uint16_t offset = 0;
-    
     // Iterate through directory entries
     while (offset < dir_size && *result_count < max_results) {
-        DirectoryEntry *entry = get_directory_entry_at_offset(dir_data, offset);
-        
+        DirectoryEntry *entry = get_directory_entry_at_offset(dir_data, offset);      
         // Skip . and .. entries
         if (entry->name_length > 0 && 
             !(entry->name_length == 1 && entry->name[0] == '.') &&
             !(entry->name_length == 2 && entry->name[0] == '.' && entry->name[1] == '.')) {
-            
             // Build full path for this entry
             char entry_path[MAX_PATH_LENGTH];
             char entry_name[MAX_FILENAME + 1];
             strncpy(entry_name, entry->name, entry->name_length);
             entry_name[entry->name_length] = '\0';
-            
             if (strcmp(current_path, "/") == 0) {
                 // Root directory - just add name
                 snprintf(entry_path, MAX_PATH_LENGTH, "/%s", entry_name);
@@ -438,7 +380,6 @@ static int search_directory_recursive(uint16_t dir_inode, const char *pattern,
                 // Normal directory - add slash and name
                 snprintf(entry_path, MAX_PATH_LENGTH, "%s/%s", current_path, entry_name);
             }
-            
             // Check if name matches pattern (simple substring match)
             // For more advanced matching, could use fnmatch or regex
             if (strstr(entry->name, pattern) != NULL) {
@@ -455,8 +396,7 @@ static int search_directory_recursive(uint16_t dir_inode, const char *pattern,
                     results[*result_count][MAX_PATH_LENGTH - 1] = '\0';
                     (*result_count)++;
                 }
-            }
-            
+            }   
             // If it's a directory, recursively search it
             uint16_t entry_inode = entry->inode_number;
             uint16_t entry_inode_block = INODE_START + (entry_inode / 32);
@@ -468,31 +408,25 @@ static int search_directory_recursive(uint16_t dir_inode, const char *pattern,
                 search_directory_recursive(entry_inode, pattern, results, result_count, 
                                           max_results, entry_path);
             }
-        }
-        
+        }       
         // Move to next entry
         offset = get_next_directory_entry_offset(dir_data, offset, dir_size);
     }
     
     return SUCCESS;
 }
-
 // Search for files by name/path pattern
 // Returns number of matches found, or negative error code
-int search_files_by_name(const char *search_path, const char *pattern, 
-                         char results[][MAX_PATH_LENGTH], int max_results)
-{
+int search_files_by_name(const char *search_path, const char *pattern, char results[][MAX_PATH_LENGTH], int max_results) {
     if (search_path == NULL || pattern == NULL || results == NULL || max_results <= 0) {
         return ERROR_INVALID_INPUT;
     }
-    
     // Find the starting directory inode
     uint16_t start_inode;
     int result = traverse_path(search_path, &start_inode);
     if (result != SUCCESS) {
         return result;
     }
-    
     // Verify it's a directory
     uint16_t inode_block = INODE_START + (start_inode / 32);
     uint16_t inode_offset = (start_inode % 32) * sizeof(Inode);
@@ -501,22 +435,18 @@ int search_files_by_name(const char *search_path, const char *pattern,
     if ((inode->flags & 2) == 0) {
         return ERROR_INVALID_INPUT; // Not a directory
     }
-    
     // Initialize results
     int result_count = 0;
     char current_path[MAX_PATH_LENGTH];
     strncpy(current_path, search_path, MAX_PATH_LENGTH - 1);
     current_path[MAX_PATH_LENGTH - 1] = '\0';
-    
     // Normalize path - remove trailing slash unless it's root
     size_t len = strlen(current_path);
     if (len > 1 && current_path[len - 1] == '/') {
         current_path[len - 1] = '\0';
     }
-    
     // Recursively search
-    result = search_directory_recursive(start_inode, pattern, results, &result_count, 
-                                       max_results, current_path);
+    result = search_directory_recursive(start_inode, pattern, results, &result_count, max_results, current_path);
     
     if (result != SUCCESS) {
         return result;
@@ -524,37 +454,30 @@ int search_files_by_name(const char *search_path, const char *pattern,
     
     return result_count; // Return number of matches found
 }
-
 // Read data from a file
 // Returns number of bytes read, or negative error code
-int fs_read(uint16_t file_descriptor, void *buffer, size_t count)
-{
+int fs_read(uint16_t file_descriptor, void *buffer, size_t count) {
     if (buffer == NULL) {
         return ERROR_INVALID_INPUT;
     }
-    
     // Get the file descriptor
     FileDescriptor *fd = get_file_descriptor(file_descriptor);
     if (fd == NULL) {
         return ERROR_INVALID_INPUT; // Invalid file descriptor
     }
-    
     // Check if read is allowed
     if ((fd->flags & O_RDONLY) == 0 && (fd->flags & O_RDWR) == 0) {
         return ERROR_PERMISSION_DENIED;
     }
-    
     // Get the file's inode
     uint16_t inode_number = fd->inode_number;
     uint16_t inode_block = INODE_START + (inode_number / 32);
     uint16_t inode_offset = (inode_number % 32) * sizeof(Inode);
     Inode *inode = (Inode *)(HARD_DISK[inode_block] + inode_offset);
-    
     // Check if it's a file (not a directory)
     if ((inode->flags & 2) != 0) {
         return ERROR_INVALID_INPUT; // Cannot read directory
     }
-    
     // Calculate how much we can read
     uint32_t file_size = inode->file_size;
     uint16_t current_offset = fd->offset;
@@ -562,13 +485,11 @@ int fs_read(uint16_t file_descriptor, void *buffer, size_t count)
     if (current_offset >= file_size) {
         return 0; // Already at end of file
     }
-    
     // Calculate how many bytes to read
     size_t bytes_to_read = count;
     if (current_offset + bytes_to_read > file_size) {
         bytes_to_read = file_size - current_offset;
-    }
-    
+    }   
     // Read from direct blocks
     size_t bytes_read = 0;
     uint16_t block_index = current_offset / BLOCK_SIZE_BYTES;
@@ -605,37 +526,30 @@ int fs_read(uint16_t file_descriptor, void *buffer, size_t count)
     
     return (int)bytes_read;
 }
-
 // Write data to a file
 // Returns number of bytes written, or negative error code
-int fs_write(uint16_t file_descriptor, const void *buffer, size_t count)
-{
+int fs_write(uint16_t file_descriptor, const void *buffer, size_t count) {
     if (buffer == NULL) {
         return ERROR_INVALID_INPUT;
     }
-    
     // Get the file descriptor
     FileDescriptor *fd = get_file_descriptor(file_descriptor);
     if (fd == NULL) {
         return ERROR_INVALID_INPUT; // Invalid file descriptor
     }
-    
     // Check if write is allowed
     if ((fd->flags & O_WRONLY) == 0 && (fd->flags & O_RDWR) == 0) {
         return ERROR_PERMISSION_DENIED;
     }
-    
     // Get the file's inode
     uint16_t inode_number = fd->inode_number;
     uint16_t inode_block = INODE_START + (inode_number / 32);
     uint16_t inode_offset = (inode_number % 32) * sizeof(Inode);
     Inode *inode = (Inode *)(HARD_DISK[inode_block] + inode_offset);
-    
     // Check if it's a file (not a directory)
     if ((inode->flags & 2) != 0) {
         return ERROR_INVALID_INPUT; // Cannot write to directory
     }
-    
     // Write to direct blocks
     size_t bytes_written = 0;
     uint16_t current_offset = fd->offset;
@@ -653,13 +567,11 @@ int fs_write(uint16_t file_descriptor, const void *buffer, size_t count)
             }
             inode->directBlocks[block_index] = data_block;
         }
-        
         // Calculate how much to write to this block
         size_t bytes_to_block = BLOCK_SIZE_BYTES - offset_in_block;
         if (bytes_written + bytes_to_block > count) {
             bytes_to_block = count - bytes_written;
-        }
-        
+        }   
         // Copy data from buffer to block
         memcpy(HARD_DISK[data_block] + offset_in_block,
                (const uint8_t *)buffer + bytes_written,
@@ -669,29 +581,23 @@ int fs_write(uint16_t file_descriptor, const void *buffer, size_t count)
         block_index++;
         offset_in_block = 0; // Next block starts at beginning
     }
-    
     // Update file size if we wrote past the end
     uint32_t new_size = current_offset + bytes_written;
     if (new_size > inode->file_size) {
         inode->file_size = new_size;
     }
-    
     // Update file descriptor offset
     fd->offset += bytes_written;
-    
     // Update modification and access times
     inode->mtime = time(NULL);
     inode->time = time(NULL);
-    
     // Write back updated inode
-    memcpy(HARD_DISK[inode_block] + inode_offset, inode, sizeof(Inode));
-    
+    memcpy(HARD_DISK[inode_block] + inode_offset, inode, sizeof(Inode));    
     return (int)bytes_written;
 }
 
 // reset_HARD_DISK fills hard disk with 0s
-void reset_hard_disk()
-{
+void reset_hard_disk() {
     memset(HARD_DISK, 0, sizeof(HARD_DISK));
 }
 

@@ -10,26 +10,21 @@
 #include "headers/file_operations.h"
 #include "headers/directory_operations.h"
 #include "headers/utils.h"
-
 // External references to globals defined in file_operations.c
 extern SessionConfig *session_config;
 extern uint8_t HARD_DISK[BLOCK_NUM][BLOCK_SIZE_BYTES];
-
 // Helper function: Build path from inode by following parent links
 // This is used to reconstruct the correct path after cd with ..
-int build_path_from_inode(uint16_t target_inode, char *out_path)
-{
+int build_path_from_inode(uint16_t target_inode, char *out_path) {
     // Start from target and work backwards to root
     char components[100][MAX_FILENAME + 1];
     int component_count = 0;
     uint16_t current_inode = target_inode;
-    
     // Special case: root inode
     if (current_inode == 0) {
         strcpy(out_path, "/");
         return SUCCESS;
     }
-    
     // Follow parent links until we reach root
     while (current_inode != 0) {
         // Get current directory's data block
@@ -49,7 +44,6 @@ int build_path_from_inode(uint16_t target_inode, char *out_path)
         uint8_t *dir_data = HARD_DISK[dir_data_block];
         uint16_t dir_size = inode->file_size;
         uint16_t offset = 0;
-        
         // Find the .. entry to get parent
         uint16_t parent_inode = 0;
         while (offset < dir_size) {
@@ -64,7 +58,6 @@ int build_path_from_inode(uint16_t target_inode, char *out_path)
         if (parent_inode == 0) {
             break; // No parent found
         }
-        
         // Find the name of current_inode in parent directory
         uint16_t parent_inode_block = INODE_START + (parent_inode / 32);
         uint16_t parent_inode_offset = (parent_inode % 32) * sizeof(Inode);
@@ -82,7 +75,6 @@ int build_path_from_inode(uint16_t target_inode, char *out_path)
         uint8_t *parent_data = HARD_DISK[parent_data_block];
         uint16_t parent_size = parent_inode_ptr->file_size;
         offset = 0;
-        
         // Find entry in parent that points to current_inode
         bool found = false;
         while (offset < parent_size) {
@@ -107,7 +99,6 @@ int build_path_from_inode(uint16_t target_inode, char *out_path)
         
         current_inode = parent_inode;
     }
-    
     // Build path from components (in reverse order)
     strcpy(out_path, "/");
     for (int i = component_count - 1; i >= 0; i--) {
@@ -119,21 +110,17 @@ int build_path_from_inode(uint16_t target_inode, char *out_path)
     
     return SUCCESS;
 }
-
 // Helper function: List directory contents
-void list_directory(uint16_t dir_inode)
-{
+void list_directory(uint16_t dir_inode){
     // Get the directory's inode
     uint16_t inode_block = INODE_START + (dir_inode / 32);
     uint16_t inode_offset = (dir_inode % 32) * sizeof(Inode);
     Inode *dir_inode_ptr = (Inode *)(HARD_DISK[inode_block] + inode_offset);
-    
     // Check if it's actually a directory
     if ((dir_inode_ptr->flags & 2) == 0) {
         printf("Error: Not a directory\n");
         return;
-    }
-    
+    } 
     // Get the directory's first data block
     uint16_t dir_data_block = dir_inode_ptr->directBlocks[0];
     if (dir_data_block == 0) {
@@ -144,17 +131,14 @@ void list_directory(uint16_t dir_inode)
     uint8_t *dir_data = HARD_DISK[dir_data_block];
     uint16_t dir_size = dir_inode_ptr->file_size;
     uint16_t offset = 0;
-    int count = 0;
-    
+    int count = 0; 
     // Iterate through directory entries
     while (offset < dir_size) {
         DirectoryEntry *entry = get_directory_entry_at_offset(dir_data, offset);
-        
         // Skip . and .. entries
         if (entry->name_length > 0 && 
             !(entry->name_length == 1 && entry->name[0] == '.') &&
-            !(entry->name_length == 2 && entry->name[0] == '.' && entry->name[1] == '.')) {
-            
+            !(entry->name_length == 2 && entry->name[0] == '.' && entry->name[1] == '.')) {     
             // Get entry's inode to check type
             uint16_t entry_inode = entry->inode_number;
             uint16_t entry_inode_block = INODE_START + (entry_inode / 32);
@@ -169,8 +153,7 @@ void list_directory(uint16_t dir_inode)
                        entry->name_length, entry->name, entry_inode, entry_inode_ptr->file_size);
             }
             count++;
-        }
-        
+        }   
         // Move to next entry
         offset = get_next_directory_entry_offset(dir_data, offset, dir_size);
     }
@@ -179,10 +162,8 @@ void list_directory(uint16_t dir_inode)
         printf("(empty directory)\n");
     }
 }
-
 // Interactive shell for file system demo
-int interactive_shell()
-{
+int interactive_shell() {
     char input[1024];
     char command[64];
     char arg1[256];
@@ -200,21 +181,17 @@ int interactive_shell()
         // Print prompt
         printf("fs> ");
         fflush(stdout);
-        
         // Read input
         if (fgets(input, sizeof(input), stdin) == NULL) {
             printf("\n");
             break;
         }
-        
         // Remove newline
         input[strcspn(input, "\n")] = 0;
-        
         // Skip empty lines
         if (strlen(input) == 0) {
             continue;
         }
-        
         // Parse command
         int parsed = sscanf(input, "%63s %255s %255s", command, arg1, arg2);
         
@@ -380,7 +357,6 @@ int interactive_shell()
                 printf("Usage: read <file_descriptor> [bytes]\n");
                 continue;
             }
-            
             // Validate that arg1 is a number (file descriptor)
             // Check if all characters are digits (or negative sign)
             bool is_valid_fd = true;
@@ -432,7 +408,6 @@ int interactive_shell()
                 continue;
             }
             fd = atoi(arg1);
-            
             // Find the text to write (everything after "write <fd> ")
             char *text_start = input;
             // Skip past "write "
@@ -508,12 +483,10 @@ int interactive_shell()
     return 0;
 }
 
-int main()
-{
+int main() {
     printf("========================================\n");
     printf("  File System Demo\n");
     printf("========================================\n\n");
-    
     // Initialize session
     session_config = (SessionConfig *)malloc(sizeof(SessionConfig));
     session_config->uid = 0;
@@ -529,12 +502,10 @@ int main()
     printf("  Total Inodes: %ld\n", (INODE_END - INODE_START + 1) * (BLOCK_SIZE_BYTES / sizeof(Inode)));
     printf("  Data Blocks: %d\n", DATA_END - DATA_START + 1);
     printf("\n");
-
     // Initialize file system
     reset_hard_disk();
     create_root_directory();
     printf("✓ Root directory created\n\n");
-    
     // Start interactive shell
     return interactive_shell();
 }

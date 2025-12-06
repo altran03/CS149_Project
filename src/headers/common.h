@@ -34,8 +34,7 @@
 #define O_CREAT  0x0008  // Create if not exists
 #define O_TRUNC  0x0010  // Truncate file
 
-typedef struct
-{
+typedef struct {
     uint16_t uid; // current user id
     char current_working_dir[MAX_PATH_LENGTH];
     uint16_t current_dir_inode; // inode number of current working directory (0 for root)
@@ -60,8 +59,7 @@ typedef struct
 #define DATA_END 16384 // last block
 
 // 64 bytes
-typedef struct
-{ // The Inode stores metadata about a file or directory
+typedef struct { // The Inode stores metadata about a file or directory
 
     uint16_t ownerID;
     uint16_t permissions;           // 0000000rwxrwxrwx, owner, group, other/world
